@@ -114,9 +114,9 @@ Running the tests
 You should have Python 3.7+  available in your system. Now
 running tests is as simple as issuing this command::
 
-    $ tox -e linting,py37,py38
+    $ tox -e linting,py310,py312
 
-This command will run tests via the "tox" tool against Python 3.7 and 3.8 and
+This command will run tests via the "tox" tool against Python 3.10 and 3.12 and
 also perform "lint" coding-style checks.
 
 You can pass different options to ``tox``. For example, to run tests on Python
@@ -125,23 +125,19 @@ do::
 
     $ tox -e py310 -- --pdb
 
-Or to only run tests in a particular test module on Python 3.6::
+Or to only run tests in a particular test module on Python 3.10::
 
     $ tox -e py310 -- -k TestGet
 
-CI will run the full suite when you submit your pull request. The full
-test suite takes a long time to run because it tests multiple combinations of
-Python and dependencies. You need to have Python 3.7, 3.8, 3.9, 3.10 and PyPy
-installed to run all of the environments. Then run::
+CI will run the full suite when you submit your pull request. You need Python
+3.10 and 3.12 installed to run all of the environments. Then run::
 
     tox
 
-Please note that you need an active MongoDB instance running on localhost in
-order for the tests run. Save yourself some time and headache by creating a
-MongoDB user with the password defined in the `test_settings.py` file in the
-admin database (the pre-commit process is unforgiving if you don't want to
-commit your admin credentials but still have the file modified, which would be
-necessary for tox). If you want to run a local MongoDB instance along with an
+You need an active MongoDB instance running on localhost for the tests. The
+fixtures repeatedly drop and recreate the ``eve_test`` and ``eve_test1``
+databases and manage a test user in the latter; use a MongoDB instance dedicated
+to testing. If you want to run a local MongoDB instance along with an
 SSH tunnel to a remote instance, if you can, have the local use the default
 port and the remote use some other port. If you can't, fixing the tests that
 won't play nicely is probably more trouble than connecting to the remote and

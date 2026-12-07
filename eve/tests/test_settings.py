@@ -3,8 +3,10 @@ import copy
 
 MONGO_HOST = "localhost"
 MONGO_PORT = 27017
-MONGO_USERNAME = MONGO1_USERNAME = "test_user"
-MONGO_PASSWORD = MONGO1_PASSWORD = "test_pw"
+MONGO_USERNAME = ""
+MONGO_PASSWORD = ""
+MONGO1_USERNAME = "eve_test_user"
+MONGO1_PASSWORD = "eve_test_password"
 MONGO_DBNAME, MONGO1_DBNAME = "eve_test", "eve_test1"
 ID_FIELD = "_id"
 

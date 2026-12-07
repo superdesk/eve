@@ -12,10 +12,16 @@ from pymongo import MongoClient
 
 import eve
 from eve import ETAG, ISSUES
-from eve.tests.test_settings import (DOMAIN, MONGO_DBNAME, MONGO_HOST,
-                                     MONGO_PASSWORD, MONGO_PORT,
-                                     MONGO_USERNAME)
+from eve.tests.test_settings import (
+    DOMAIN,
+    MONGO_DBNAME,
+    MONGO_HOST,
+    MONGO_PASSWORD,
+    MONGO_PORT,
+    MONGO_USERNAME,
+)
 from eve.utils import date_to_str
+from eve.tests.client import LegacyFormClient
 
 try:
     from urlparse import parse_qs, urlparse
@@ -23,7 +29,7 @@ except ImportError:
     from urllib.parse import parse_qs, urlparse
 
 
-class ValueStack():
+class ValueStack:
     """
     Descriptor to store multiple assignments in an attribute.
 
@@ -40,6 +46,7 @@ class ValueStack():
         self.on_delete = on_delete
 
     def __set__(self, obj, val):
+        val.test_client_class = LegacyFormClient
         self.elements.append(val)
 
     def __get__(self, obj, objtype):
@@ -67,10 +74,11 @@ def setup_add_url_rule(app, original_add_url_rule):
         app._got_first_request = False
         original_add_url_rule(*args, **kwargs)
         app._got_first_request = original_got_first_request
+
     return wrapped_add_url_rule
 
 
-class TestMinimal(unittest.TestCase):
+class TestMinimal(unittest.IsolatedAsyncioTestCase):
     """Start the building of the tests for an application
     based on Eve by subclassing this class and provide proper settings
     using :func:`setUp()`
@@ -78,7 +86,7 @@ class TestMinimal(unittest.TestCase):
 
     app = ValueStack(close_pymongo_connection)
 
-    def setUp(self, settings_file=None, url_converters=None):
+    async def asyncSetUp(self, settings_file=None, url_converters=None):
         """Prepare the test fixture
 
         :param settings_file: the name of the settings file.  Defaults
@@ -125,7 +133,7 @@ class TestMinimal(unittest.TestCase):
     def assert422(self, status):
         self.assertEqual(status, 422)
 
-    def get(self, resource, query="", item=None):
+    async def get(self, resource, query="", item=None):
         if resource in self.domain:
             resource = self.domain[resource]["url"]
         if item:
@@ -133,37 +141,37 @@ class TestMinimal(unittest.TestCase):
         else:
             request = "/%s%s" % (resource, query)
 
-        r = self.test_client.get(request)
-        return self.parse_response(r)
+        r = await self.test_client.get(request)
+        return await self.parse_response(r)
 
-    def post(self, url, data, headers=None, content_type="application/json"):
+    async def post(self, url, data, headers=None, content_type="application/json"):
         if headers is None:
             headers = []
         headers.append(("Content-Type", content_type))
-        r = self.test_client.post(url, data=json.dumps(data), headers=headers)
-        return self.parse_response(r)
+        r = await self.test_client.post(url, data=json.dumps(data), headers=headers)
+        return await self.parse_response(r)
 
-    def put(self, url, data, headers=None):
+    async def put(self, url, data, headers=None):
         if headers is None:
             headers = []
         headers.append(("Content-Type", "application/json"))
-        r = self.test_client.put(url, data=json.dumps(data), headers=headers)
-        return self.parse_response(r)
+        r = await self.test_client.put(url, data=json.dumps(data), headers=headers)
+        return await self.parse_response(r)
 
-    def patch(self, url, data, headers=None):
+    async def patch(self, url, data, headers=None):
         if headers is None:
             headers = []
         headers.append(("Content-Type", "application/json"))
-        r = self.test_client.patch(url, data=json.dumps(data), headers=headers)
-        return self.parse_response(r)
+        r = await self.test_client.patch(url, data=json.dumps(data), headers=headers)
+        return await self.parse_response(r)
 
-    def delete(self, url, headers=None):
-        r = self.test_client.delete(url, headers=headers)
-        return self.parse_response(r)
+    async def delete(self, url, headers=None):
+        r = await self.test_client.delete(url, headers=headers)
+        return await self.parse_response(r)
 
-    def parse_response(self, r):
+    async def parse_response(self, r):
         try:
-            v = json.loads(r.get_data())
+            v = json.loads((await r.get_data()))
         except json.JSONDecodeError:
             v = None
         return v, r.status_code
@@ -182,16 +190,16 @@ class TestMinimal(unittest.TestCase):
             self.assertTrue(k in issues)
             self.assertTrue(v in issues[k])
 
-    def assertExpires(self, resource):
+    async def assertExpires(self, resource):
         # TODO if we ever get access to response.date (it is None), compare
         # it with Expires
-        r = self.test_client.get(resource)
+        r = await self.test_client.get(resource)
 
         expires = r.headers.get("Expires")
         self.assertTrue(expires is not None)
 
-    def assertCacheControl(self, resource):
-        r = self.test_client.get(resource)
+    async def assertCacheControl(self, resource):
+        r = await self.test_client.get(resource)
 
         cache_control = r.headers.get("Cache-Control")
         self.assertTrue(cache_control is not None)
@@ -199,16 +207,16 @@ class TestMinimal(unittest.TestCase):
             cache_control, self.domain[self.known_resource]["cache_control"]
         )
 
-    def assertIfModifiedSince(self, resource):
-        r = self.test_client.get(resource)
+    async def assertIfModifiedSince(self, resource):
+        r = await self.test_client.get(resource)
 
         last_modified = r.headers.get("Last-Modified")
         self.assertTrue(last_modified is not None)
-        r = self.test_client.get(
+        r = await self.test_client.get(
             resource, headers=[("If-Modified-Since", last_modified)]
         )
         self.assert304(r.status_code)
-        self.assertTrue(not r.get_data())
+        self.assertTrue(not (await r.get_data()))
 
     def assertItem(self, item, resource):
         self.assertEqual(type(item), dict)
@@ -390,8 +398,8 @@ class TestMinimal(unittest.TestCase):
 
 
 class TestBase(TestMinimal):
-    def setUp(self, url_converters=None):
-        super().setUp(url_converters=url_converters)
+    async def asyncSetUp(self, url_converters=None):
+        (await super().asyncSetUp(url_converters=url_converters))
 
         self.disabled_bulk = "disabled_bulk"
         self.disabled_bulk_url = "/%s" % self.domain[self.disabled_bulk]["url"]
@@ -433,7 +441,7 @@ class TestBase(TestMinimal):
             "/%s" % self.domain[self.resource_exclude_media]["url"]
         )
 
-        response, _ = self.get("contacts", "?max_results=2")
+        response, _ = await self.get("contacts", "?max_results=2")
         contact = self.response_item(response)
         self.item = contact
         self.item_id = contact[self.domain["contacts"]["id_field"]]
@@ -452,11 +460,11 @@ class TestBase(TestMinimal):
         )
         self.alt_ref = self.response_item(response, 1)["ref"]
 
-        response, _ = self.get("payments", "?max_results=1")
+        response, _ = await self.get("payments", "?max_results=1")
         self.readonly_id = self.response_item(response)["_id"]
         self.readonly_id_url = "%s/%s" % (self.readonly_resource_url, self.readonly_id)
 
-        response, _ = self.get("users")
+        response, _ = await self.get("users")
         user = self.response_item(response)
         self.user_id = user[self.domain["users"]["id_field"]]
         self.user_username = user["username"]
@@ -471,7 +479,7 @@ class TestBase(TestMinimal):
             self.user_username,
         )
 
-        response, _ = self.get("invoices")
+        response, _ = await self.get("invoices")
         invoice = self.response_item(response)
         self.invoice_id = invoice[self.domain["invoices"]["id_field"]]
         self.invoice_etag = invoice[ETAG]

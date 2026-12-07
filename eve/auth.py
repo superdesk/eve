@@ -13,6 +13,7 @@ from functools import wraps
 from inspect import iscoroutinefunction
 
 from quart import abort, current_app as app, g, request
+from werkzeug.datastructures import WWWAuthenticate
 
 
 def requires_auth(endpoint_class):
@@ -155,7 +156,7 @@ class BasicAuth():
         abort(
             401,
             "Please provide proper credentials",
-            www_authenticate=("WWW-Authenticate", 'Basic realm="%s"' % __package__),
+            www_authenticate=WWWAuthenticate("Basic", {"realm": __package__}),
         )
 
     def authorized(self, allowed_roles, resource, method):

@@ -186,6 +186,14 @@ class Eve(Quart, Events):
 
         self.register_error_handlers()
 
+    async def asgi_app(self, scope, receive, send):
+        if scope["type"] == "http" and self.config["ALLOW_OVERRIDE_HTTP_METHOD"]:
+            for name, value in scope["headers"]:
+                if name.lower() == b"x-http-method-override":
+                    scope = {**scope, "method": value.decode("latin-1").upper()}
+                    break
+        await super().asgi_app(scope, receive, send)
+
     def load_config(self):
         """API settings are loaded from standard python modules. First from
         `settings.py`(or alternative name/path passed as an argument) and

@@ -16,6 +16,7 @@ from inspect import iscoroutinefunction
 
 from bson import tz_util
 from quart import Response, abort, current_app as app, request
+from quart.utils import run_sync
 
 import eve
 from eve.auth import requires_auth, resource_auth
@@ -167,13 +168,16 @@ async def error_endpoint(error):
     headers = []
 
     try:
-        headers.append(error.response.headers)
+        headers.extend(error.response.headers)
     except AttributeError:
         pass
 
     try:
         if error.www_authenticate is not None:
-            headers.append(error.www_authenticate)
+            challenges = error.www_authenticate
+            if not isinstance(challenges, (list, tuple)):
+                challenges = [challenges]
+            headers.extend(("WWW-Authenticate", str(challenge)) for challenge in challenges)
     except AttributeError:
         pass
 
@@ -203,6 +207,7 @@ async def media_endpoint(_id):
     if file_ is None:
         return abort(404)
 
+    content_type = file_.content_type
     headers = {
         "Last-Modified": date_to_rfc1123(file_.upload_date),
         "Content-Length": file_.length,
@@ -228,7 +233,11 @@ async def media_endpoint(_id):
 
         file_.seek(begin)
 
-        data = file_.read(length)
+        try:
+            data = file_.read(length)
+        finally:
+            file_.close()
+        headers["Content-Length"] = len(data)
         headers["Content-Range"] = "bytes {0}-{1}/{2}".format(
             begin, begin + length - 1, size
         )
@@ -239,18 +248,34 @@ async def media_endpoint(_id):
                 if_modified_since = if_modified_since.replace(tzinfo=tz_util.utc)
 
             if if_modified_since > file_.upload_date:
+                file_.close()
                 return Response(status=304)
 
-        data = file_
+        async def stream_file():
+            try:
+                while True:
+                    chunk = await run_sync(file_.read)(8192)
+                    if not chunk:
+                        break
+                    yield chunk
+            finally:
+                await run_sync(file_.close)()
+
+        data = stream_file()
         status = 200
+
+    if request.method == "HEAD":
+        if not range_header:
+            file_.close()
+        data = b""
 
     response = Response(
         data,
         status=status,
         headers=headers,
-        mimetype=file_.content_type,
-        direct_passthrough=True,
+        mimetype=content_type,
     )
+    response.headers["Content-Length"] = str(headers["Content-Length"])
 
     return await send_response(None, (response,))
 

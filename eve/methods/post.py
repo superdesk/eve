@@ -12,7 +12,7 @@
 """
 
 from cerberus.validator import DocumentError
-from quart import abort, current_app as app
+from quart import abort, current_app as app, request
 
 from eve.auth import requires_auth
 from eve.methods.common import (build_response_document,
@@ -22,7 +22,7 @@ from eve.methods.common import (build_response_document,
                                 resolve_sub_resource_path,
                                 resolve_user_restricted_access, resource_link,
                                 store_media_files, utcnow)
-from eve.utils import config, debug_error_message, parse_request, async_method_wrapper
+from eve.utils import api_prefix, config, debug_error_message, parse_request, async_method_wrapper
 from eve.versioning import (insert_versioning_documents,
                             resolve_document_version)
 
@@ -302,7 +302,13 @@ async def post_internal(resource, payl=None, skip_validation=False):
     location_header = (
         None
         if return_code != 201 or not documents
-        else [("Location", "%s/%s" % (resource_link(), documents[0][id_field]))]
+        else [
+            (
+                "Location",
+                "%s%s/%s/%s"
+                % (request.root_path, api_prefix(), resource_link(), documents[0][id_field]),
+            )
+        ]
     )
 
     return response, None, None, return_code, location_header

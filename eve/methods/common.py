@@ -10,7 +10,7 @@
     :license: BSD, see LICENSE for more details.
 """
 
-from inspect import isawaitable
+from inspect import isawaitable, iscoroutinefunction
 
 import base64
 import re
@@ -306,8 +306,7 @@ def ratelimit():
     """
 
     def decorator(f):
-        @wraps(f)
-        def rate_limited(*args, **kwargs):
+        def check_rate_limit():
             method_limit = app.config.get("RATE_LIMIT_" + request.method)
             if method_limit and app.redis:
                 limit = method_limit[0]
@@ -327,6 +326,18 @@ def ratelimit():
                 g._rate_limit = rlimit
             else:
                 g._rate_limit = None
+
+        if iscoroutinefunction(f):
+            @wraps(f)
+            async def async_rate_limited(*args, **kwargs):
+                check_rate_limit()
+                return await f(*args, **kwargs)
+
+            return async_rate_limited
+
+        @wraps(f)
+        def rate_limited(*args, **kwargs):
+            check_rate_limit()
             return f(*args, **kwargs)
 
         return rate_limited
