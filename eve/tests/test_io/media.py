@@ -1,13 +1,98 @@
 import base64
 from io import BytesIO
-from unittest import TestCase
+from unittest import IsolatedAsyncioTestCase, TestCase
+from unittest.mock import AsyncMock, Mock
 
 from bson import ObjectId
+from quart import Quart
+from werkzeug.exceptions import InternalServerError
 
 from eve import ETAG, ISSUES, STATUS, STATUS_ERR, STATUS_OK
 from eve.io.media import MediaStorage
 from eve.io.mongo import GridFSMediaStorage
+from eve.methods.common import resolve_one_media
 from eve.tests import MONGO_DBNAME, TestBase
+
+
+class AsyncMediaFile(BytesIO):
+    content_type = "text/plain"
+    length = 7
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+    async def read_async(self):
+        return self.read()
+
+
+class TestResolveMedia(IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.app = Quart(__name__)
+        self.app.config.update(
+            RETURN_MEDIA_AS_BASE64_STRING=False,
+            RETURN_MEDIA_AS_URL=True,
+            MEDIA_BASE_URL="/api",
+            MEDIA_ENDPOINT="media",
+            EXTENDED_MEDIA_INFO=["content_type", "length"],
+        )
+        self.app.media = Mock()
+
+    async def test_async_metadata_releases_each_response(self):
+        async with self.app.app_context():
+            for _ in range(12):
+                media = AsyncMediaFile(b"content")
+                self.app.media.get_async = AsyncMock(return_value=media)
+
+                result = await resolve_one_media("file-id", "planning_files")
+
+                self.assertEqual(
+                    result,
+                    {
+                        "file": "/api/media/file-id",
+                        "content_type": "text/plain",
+                        "length": 7,
+                    },
+                )
+                self.assertTrue(media.closed)
+
+    async def test_async_base64_closes_after_reading(self):
+        self.app.config["RETURN_MEDIA_AS_BASE64_STRING"] = True
+        self.app.config["EXTENDED_MEDIA_INFO"] = []
+        media = AsyncMediaFile(b"content")
+        self.app.media.get_async = AsyncMock(return_value=media)
+
+        async with self.app.app_context():
+            result = await resolve_one_media("file-id", "planning_files")
+
+        self.assertEqual(result, base64.b64encode(b"content"))
+        self.assertTrue(media.closed)
+
+    async def test_async_response_closed_on_metadata_error(self):
+        self.app.config["EXTENDED_MEDIA_INFO"] = ["invalid_attribute"]
+        media = AsyncMediaFile(b"content")
+        self.app.media.get_async = AsyncMock(return_value=media)
+
+        async with self.app.app_context():
+            with self.assertRaises(InternalServerError):
+                await resolve_one_media("file-id", "planning_files")
+
+        self.assertTrue(media.closed)
+
+    async def test_sync_media_still_resolves_and_closes(self):
+        self.app.config["RETURN_MEDIA_AS_BASE64_STRING"] = True
+        self.app.config["EXTENDED_MEDIA_INFO"] = []
+        media = BytesIO(b"content")
+        self.app.media = Mock(spec=["get"])
+        self.app.media.get.return_value = media
+
+        async with self.app.app_context():
+            result = await resolve_one_media("file-id", "planning_files")
+
+        self.assertEqual(result, base64.b64encode(b"content"))
+        self.assertTrue(media.closed)
 
 
 class TestMediaStorage(TestCase):
