@@ -292,6 +292,9 @@ class TestEndPoints(TestBase):
                     full_request_path=full_request_path,
                 ):
                     settings = {
+                        "MONGO_DBNAME": MONGO_DBNAME,
+                        "MONGO_USERNAME": MONGO_USERNAME,
+                        "MONGO_PASSWORD": MONGO_PASSWORD,
                         "URL_PREFIX": url_prefix,
                         "API_VERSION": api_version,
                         "RESOURCE_METHODS": ["GET", "POST"],
