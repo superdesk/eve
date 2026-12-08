@@ -16,6 +16,7 @@ import base64
 import re
 import time
 from collections import Counter
+from contextlib import AsyncExitStack
 from copy import copy
 from datetime import datetime, timezone
 from functools import wraps
@@ -1145,7 +1146,15 @@ async def resolve_one_media(file_id, resource):
     """Get response for one media file"""
     _file = await async_method_wrapper(app.media, "get", file_id, resource)
 
-    if _file:
+    if not _file:
+        return None
+
+    async with AsyncExitStack() as stack:
+        if hasattr(_file, "__aenter__"):
+            await stack.enter_async_context(_file)
+        else:
+            stack.enter_context(_file)
+
         # otherwise we have a valid file and should send extended response
         # start with the basic file object
         if config.RETURN_MEDIA_AS_BASE64_STRING:
@@ -1179,7 +1188,6 @@ async def resolve_one_media(file_id, resource):
 
             return ret
         return ret_file
-    return None
 
 
 def marshal_write_response(document, resource):

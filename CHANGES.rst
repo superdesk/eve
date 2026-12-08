@@ -6,7 +6,8 @@ Here you can see the full list of changes between each Eve release.
 In Development
 ---------------
 
-- *hic sunt leones*
+- Close media responses after resolving their metadata or content, including
+  on errors, to prevent unread S3 responses from exhausting the connection pool.
 
 Version v2.1.0
 --------------
