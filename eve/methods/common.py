@@ -330,7 +330,7 @@ def ratelimit():
         if iscoroutinefunction(f):
             @wraps(f)
             async def async_rate_limited(*args, **kwargs):
-                check_rate_limit()
+                await app.ensure_async(check_rate_limit)()
                 return await f(*args, **kwargs)
 
             return async_rate_limited
@@ -1445,7 +1445,7 @@ def resource_link(resource=None):
     Mostly going to be used by hateoas functions when building
     document/resource links. The resource URL stored in the config settings
     might contain regexes and custom variable names, all of which are not
-    needed in the response payload.
+    needed in the response payload. ASGI mount paths are excluded as well.
 
     :param resource: the resource name if not using the resource from request.path
 
@@ -1458,7 +1458,15 @@ def resource_link(resource=None):
 
     .. versionadded:: 0.4
     """
-    path = request.path.strip("/")
+    path = request.path
+    root_path = request.root_path.rstrip("/")
+    # Some request implementations already remove the ASGI root path.
+    if root_path and path == request.scope["path"]:
+        if path == root_path:
+            path = ""
+        elif path.startswith(root_path + "/"):
+            path = path[len(root_path) :]
+    path = path.strip("/")
 
     if request.endpoint and "|item" in request.endpoint:
         path = path[: path.rfind("/")]

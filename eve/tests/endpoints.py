@@ -3,8 +3,8 @@ import os
 from datetime import datetime
 from uuid import UUID
 
-import pytest
 import simplejson as json
+from quart import request
 from werkzeug.routing import BaseConverter
 
 from eve import Eve
@@ -270,6 +270,70 @@ class TestEndPoints(TestBase):
         r = await self.test_prefix.get("/prefix/v1/contacts")
         href = json.loads((await r.get_data()))["_links"]["self"]["href"]
         self.assertEqual(href, "contacts")
+
+    async def test_post_location_with_mount_and_api_prefixes(self):
+        cases = (
+            ("", "", "", ""),
+            ("/mount", "", "", "/mount"),
+            ("/contacts", "", "", "/contacts"),
+            ("/mount/nested", "", "", "/mount/nested"),
+            ("", "prefix", "v1", "/prefix/v1"),
+            ("/mount", "prefix", "", "/mount/prefix"),
+            ("/mount", "", "v1", "/mount/v1"),
+            ("/mount", "prefix", "v1", "/mount/prefix/v1"),
+            ("/prefix", "prefix", "v1", "/prefix/prefix/v1"),
+        )
+        for root_path, url_prefix, api_version, prefix in cases:
+            for full_request_path in (False, True):
+                with self.subTest(
+                    root_path=root_path,
+                    url_prefix=url_prefix,
+                    api_version=api_version,
+                    full_request_path=full_request_path,
+                ):
+                    settings = {
+                        "URL_PREFIX": url_prefix,
+                        "API_VERSION": api_version,
+                        "RESOURCE_METHODS": ["GET", "POST"],
+                        "DOMAIN": {"contacts": {}},
+                    }
+                    self.app = Eve(settings=settings)
+                    if full_request_path:
+
+                        @self.app.before_request
+                        async def retain_mount_in_path():
+                            request.path = request.scope["path"]
+
+                    response = await self.app.test_client().post(
+                        prefix + "/contacts",
+                        root_path=root_path,
+                        json={},
+                    )
+                    self.assert201(response.status_code)
+                    document = await response.get_json()
+                    self.assertEqual(
+                        response.headers["Location"],
+                        prefix + "/contacts/" + str(document["_id"]),
+                    )
+                    self.assertEqual(
+                        document["_links"]["self"]["href"],
+                        "contacts/" + str(document["_id"]),
+                    )
+                    item = await self.app.test_client().get(
+                        response.headers["Location"], root_path=root_path
+                    )
+                    self.assert200(item.status_code)
+                    self.assertEqual(
+                        (await item.get_json())["_links"]["self"]["href"],
+                        "contacts/" + str(document["_id"]),
+                    )
+
+    async def test_resource_link_mount_requires_path_boundary(self):
+        from eve.methods.common import resource_link
+
+        self.app = Eve(settings={"DOMAIN": {"mountain": {}}})
+        async with self.app.test_request_context("/mountain", root_path="/mount"):
+            self.assertEqual(resource_link(), "mountain")
 
     async def test_nested_endpoint(self):
         r = await self.test_client.get("/users/overseas")
