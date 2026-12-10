@@ -10,23 +10,25 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: '3.10', python: '3.10', os: ubuntu-20.04, tox: py310, mongodb: '4.4', redis: '6' }
-          - { name: '3.9', python: '3.9', os: ubuntu-20.04, tox: py39, mongodb: '4.4', redis: '6' }
-          - { name: '3.8', python: '3.8', os: ubuntu-20.04, tox: py38, mongodb: '4.4', redis: '6' }
-          - { name: '3.7', python: '3.7', os: ubuntu-20.04, tox: py37, mongodb: '4.4', redis-version: '6' }
-          - { name: 'PyPy', python: 'pypy-3.7', os: ubuntu-20.04, tox: pypy37, mongodb: '4.4', redis: '6' }
+          - { name: '3.10', python: '3.10', os: ubuntu-22.04, tox: py310, mongodb: '6', redis: '8' }
+          - { name: '3.12', python: '3.12', os: ubuntu-24.04, tox: py312, mongodb: '6', redis: '8' }
+
+    services:
+      redis:
+        image: redis:${{ matrix.redis }}
+        ports:
+            - "6379:6379"
+
+      mongo:
+        image: mongo:${{ matrix.mongodb }}
+        ports:
+            - "27017:27017"
 
     steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-python@v2
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - uses: supercharge/mongodb-github-action@1.3.0
-        with:
-          mongodb-version: ${{ matrix.mongodb }}
-      - uses: supercharge/redis-github-action@1.2.0
-        with:
-          redis-version: ${{ matrix.redis }}
       - name: Install dependencies
         run: |
           set -xe
@@ -34,8 +36,5 @@ jobs:
           python -m site
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install --upgrade virtualenv tox tox-gh-actions
-      - name: Start mongo ${{ matrix.mongodb-version }}
-        run: |
-          mongo eve_test --eval 'db.createUser({user:"test_user", pwd:"test_pw", roles:["readWrite"]});'
       - name: Run tox targets for ${{ matrix.python }}
         run: tox -e ${{ matrix.tox }}

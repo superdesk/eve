@@ -156,6 +156,13 @@ async def _prepare_response(
         resp = await make_response(rendered, status)
         resp.mimetype = mime
         resp.autocorrect_location_header = True
+        if request.method == "HEAD" or status in (204, 304):
+            length = resp.content_length
+            resp.set_data(b"")
+            if status in (204, 304):
+                resp.headers.pop("Content-Length", None)
+            elif length is not None:
+                resp.content_length = length
 
     # extra headers
     if headers:
